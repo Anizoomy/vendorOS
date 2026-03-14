@@ -16,7 +16,7 @@ const options = {
         description: 'Development server',
       },
       {
-        url: 'https://your-render-url.onrender.com/api/v1',
+        url: 'https://vendoros.onrender.com/api/v1',
         description: 'Production server',
       },
     ],
