@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ENUMS
+enum Role {
+  ADMIN  // platform owner — sees all vendors
+  VENDOR // business owner — sees own data only
+  STAFF  // employee — limited create/update, no delete
+}
+
+enum OrderStatus {
+  PENDING    // just created, not yet acted on
+  CONFIRMED  // vendor has acknowledged the order
+  DELIVERED  // goods delivered to customer
+  CANCELLED  // voided — stock is restored
+}
+
+enum PaymentStatus {
+  PENDING  // payment initiated, awaiting Korapay confirmation
+  SUCCESS  // payment confirmed via Korapay webhook
+  FAILED   // payment failed or rejected by Korapay
+}
+
+// Korapay payment channels available in Nigeria (NGN)
+enum PaymentChannel {
+  CARD          // debit/credit card
+  BANK_TRANSFER // direct bank transfer
+  PAY_WITH_BANK // online banking (pay with bank)
+}
+
+enum OtpPurpose {
+  EMAIL_VERIFICATION 
+  FORGOT_PASSWORD    
+  CHANGE_PASSWORD    
+}
+
+
+// VENDOR
+// One vendor = one business. Users belong to a vendor.
+model Vendor {
+  id          String    @id @default(uuid())
+  name        String
+  phone       String?
+  email       String?   // business contact email (optional)
+  address     String?
+  isActive    Boolean   @default(true)
+  trialEndsAt DateTime? // null means on a paid plan
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  users       User[]
+  orders      Order[]
+  products    Product[]
+}
+
+// USER
+// Platform users. ADMIN has no vendorId.
+// VENDOR and STAFF must have a vendorId.
+
+model User {
+  id              String   @id @default(uuid())
+  name            String
+  email           String   @unique
+  password        String   // bcrypt hash
+  role            Role     @default(VENDOR)
+  isEmailVerified Boolean  @default(false)
+  isActive        Boolean  @default(true)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Optional — ADMIN users have no vendor
+  vendorId        String?
+  vendor          Vendor?  @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  // Relations
+  otps            Otp[]
+
+  @@index([email])
+  @@index([vendorId])
+}
+
+// OTP
+// Hashed, single-use codes with expiry.
+// Scoped by purpose so one user can have an active OTP
+// per purpose at the same time (e.g. verification + reset).
+
+model Otp {
+  id        String     @id @default(uuid())
+  code      String     // bcrypt hash of the 6-digit code
+  purpose   OtpPurpose
+  expiresAt DateTime
+  used      Boolean    @default(false)
+
+  createdAt DateTime   @default(now())
+
+  userId    String
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+}
+
+// PRODUCT (Inventory)
+// SKU is unique per vendor, not globally.
+
+model Product {
+  id           String   @id @default(uuid())
+  name         String
+  sku          String   // unique per vendor — see @@unique below
+  description  String?
+  price        Decimal  @db.Decimal(12, 2) // selling price
+  costPrice    Decimal? @db.Decimal(12, 2) // optional: purchase/cost price
+  stock        Int      @default(0)
+  reorderLevel Int      @default(5)        // low-stock alert threshold
+  unit         String?  // e.g. "bag", "carton", "litre"
+  isActive     Boolean  @default(true)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  vendorId     String
+  vendor       Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  orderItems   OrderItem[]
+
+  // SKU only needs to be unique within a vendor's catalogue
+  @@unique([vendorId, sku])
+  @@index([vendorId])
+  @@index([vendorId, isActive])
+}
+
+// ORDER
+
+model Order {
+  id            String        @id @default(uuid())
+  orderNumber   String        @unique // e.g. "ORD-00042" — generated in app
+  customerName  String
+  customerPhone String?
+
+  totalAmount   Decimal       @default(0) @db.Decimal(12, 2)
+  amountPaid    Decimal       @default(0) @db.Decimal(12, 2) // sum of successful payments
+  balance       Decimal       @default(0) @db.Decimal(12, 2) // totalAmount - amountPaid
+
+  status        OrderStatus   @default(PENDING)
+  paymentStatus PaymentStatus @default(PENDING)
+
+  notes         String?
+  dueDate       DateTime?     // payment due date
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  vendorId      String
+  vendor        Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  items         OrderItem[]
+  payments      Payment[]
+
+  @@index([vendorId])
+  @@index([vendorId, status])
+  @@index([vendorId, paymentStatus])
+  @@index([vendorId, createdAt])   // for date-range analytics queries
+}
+
+// ORDER ITEM
+// Price snapshot at time of order — history is preserved
+// even if product name or price changes later.
+
+model OrderItem {
+  id          String  @id @default(uuid())
+  productName String  // snapshot of name at time of order
+  quantity    Int
+  unitPrice   Decimal @db.Decimal(12, 2) // snapshot of price at time of order
+  subtotal    Decimal @db.Decimal(12, 2) // quantity × unitPrice
+
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+// PAYMENT
+// One record per Korapay transaction attempt.
+// korapayRef is the reference Korapay sends back, used to
+// verify webhook events and query transaction status.
+
+
+model Payment {
+  id            String         @id @default(uuid())
+  amount        Decimal        @db.Decimal(12, 2)
+  channel       PaymentChannel // card | bank_transfer | pay_with_bank
+  status        PaymentStatus  @default(PENDING)
+  korapayRef    String?        @unique // Korapay transaction reference
+  internalRef   String         @unique // our own reference sent to Korapay
+
+  paidAt        DateTime?      // set when status becomes SUCCESS
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  orderId       String
+  order         Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([korapayRef])
+  @@index([internalRef])
+}
