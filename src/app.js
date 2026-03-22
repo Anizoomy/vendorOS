@@ -7,6 +7,7 @@ const setupSwagger = require('./config/swagger');
 const authRoutes   = require('./routes/auth.routes');
 const productRoutes = require('./routes/product.routes');
 const orderRoutes = require('./routes/order.routes');
+const paymentRoutes = require('./routes/payment.routes');
 
 const app = express();
 
@@ -65,6 +66,7 @@ app.get('/health', (req, res) => {
 app.use('/api/v1/auth', authLimiter, authRoutes);
 app.use('/api/v1/products', productRoutes);
 app.use('/api/v1/orders', orderRoutes);
+app.use('/api/v1/payments', paymentRoutes);
 
 //404 Handler 
 app.use((req, res) => {

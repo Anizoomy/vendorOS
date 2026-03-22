@@ -1,4 +1,3 @@
-// src/services/product.service.js
 const prisma = require('../config/prisma');
 
 // CREATE PRODUCT
@@ -96,7 +95,7 @@ async function getProducts(vendorId, query) {
 // GET ONE PRODUCT
 async function getProductById(vendorId, productId) {
   const product = await prisma.product.findFirst({
-    where: { id: vendorId, vendorId },
+    where: { id: productId, vendorId },
   });
 
   if (!product) {

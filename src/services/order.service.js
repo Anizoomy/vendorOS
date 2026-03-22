@@ -3,7 +3,7 @@ const prisma = require('../config/prisma');
 //Helper: Generate Order Number 
 async function generateOrderNumber(vendorId) {
   const count = await prisma.order.count({ where: { vendorId } });
-  const next  = count + 1;
+  const next = count + 1;
   return `ORD-${String(next).padStart(5, '0')}`; // ORD-00001, ORD-00002...
 }
 
@@ -18,13 +18,13 @@ async function createOrder(vendorId, data) {
 
   // Fetch all products in one query
   const productIds = items.map((i) => i.productId);
-  const products   = await prisma.product.findMany({
+  const products = await prisma.product.findMany({
     where: { id: { in: productIds }, vendorId, isActive: true },
   });
 
   // Make sure all products exist and belong to this vendor
   if (products.length !== productIds.length) {
-    const foundIds   = products.map((p) => p.id);
+    const foundIds = products.map((p) => p.id);
     const missingIds = productIds.filter((id) => !foundIds.includes(id));
     const err = new Error(`Some products were not found or are inactive: ${missingIds.join(', ')}`);
     err.statusCode = 404;
@@ -46,13 +46,13 @@ async function createOrder(vendorId, data) {
 
   // Calculate totals
   const orderItems = items.map((item) => {
-    const product  = productMap[item.productId];
+    const product = productMap[item.productId];
     const subtotal = parseFloat(product.price) * item.quantity;
     return {
-      productId:   item.productId,
-      productName: product.name,        // snapshot
-      unitPrice:   product.price,       // snapshot
-      quantity:    item.quantity,
+      productId: item.productId,
+      productName: product.name,
+      unitPrice: product.price,
+      quantity: item.quantity,
       subtotal,
     };
   });
@@ -63,6 +63,8 @@ async function createOrder(vendorId, data) {
   const orderNumber = await generateOrderNumber(vendorId);
 
   // Create order + items + deduct stock in a transaction
+  // Convert date string to full DateTime if provided
+  const parsedDueDate = dueDate ? new Date(dueDate) : null;
   const order = await prisma.$transaction(async (tx) => {
     // Create the order
     const newOrder = await tx.order.create({
@@ -71,7 +73,7 @@ async function createOrder(vendorId, data) {
         customerName,
         customerPhone,
         notes,
-        dueDate,
+        dueDate: parsedDueDate,
         totalAmount,
         balance: totalAmount, // balance starts equal to totalAmount
         vendorId,
@@ -86,7 +88,7 @@ async function createOrder(vendorId, data) {
     for (const item of items) {
       await tx.product.update({
         where: { id: item.productId },
-        data:  { stock: { decrement: item.quantity } },
+        data: { stock: { decrement: item.quantity } },
       });
     }
 
@@ -102,7 +104,7 @@ async function getOrders(vendorId, query) {
     status,
     paymentStatus,
     search,
-    page  = 1,
+    page = 1,
     limit = 20,
     from,
     to,
@@ -110,20 +112,20 @@ async function getOrders(vendorId, query) {
 
   const where = { vendorId };
 
-  if (status)        where.status        = status;
+  if (status) where.status = status;
   if (paymentStatus) where.paymentStatus = paymentStatus;
 
   // Date range filter
   if (from || to) {
     where.createdAt = {};
     if (from) where.createdAt.gte = new Date(from);
-    if (to)   where.createdAt.lte = new Date(to);
+    if (to) where.createdAt.lte = new Date(to);
   }
 
   // Search by order number or customer name
   if (search) {
     where.OR = [
-      { orderNumber:  { contains: search, mode: 'insensitive' } },
+      { orderNumber: { contains: search, mode: 'insensitive' } },
       { customerName: { contains: search, mode: 'insensitive' } },
     ];
   }
@@ -146,7 +148,7 @@ async function getOrders(vendorId, query) {
     data: orders,
     meta: {
       total,
-      page:  parseInt(page),
+      page: parseInt(page),
       limit: parseInt(limit),
       pages: Math.ceil(total / parseInt(limit)),
     },
@@ -156,7 +158,7 @@ async function getOrders(vendorId, query) {
 // GET ONE ORDER
 async function getOrderById(vendorId, orderId) {
   const order = await prisma.order.findFirst({
-    where:   { id: orderId, vendorId },
+    where: { id: orderId, vendorId },
     include: { items: true, payments: true },
   });
 
@@ -174,7 +176,7 @@ async function getOrderById(vendorId, orderId) {
 // Any status CANCELLED (restores stock)
 async function updateOrderStatus(vendorId, orderId, status) {
   const order = await prisma.order.findFirst({
-    where:   { id: orderId, vendorId },
+    where: { id: orderId, vendorId },
     include: { items: true },
   });
 
@@ -186,7 +188,7 @@ async function updateOrderStatus(vendorId, orderId, status) {
 
   // Validate status transitions
   const validTransitions = {
-    PENDING:   ['CONFIRMED', 'CANCELLED'],
+    PENDING: ['CONFIRMED', 'CANCELLED'],
     CONFIRMED: ['DELIVERED', 'CANCELLED'],
     DELIVERED: [],
     CANCELLED: [],
@@ -207,14 +209,14 @@ async function updateOrderStatus(vendorId, orderId, status) {
       for (const item of order.items) {
         await tx.product.update({
           where: { id: item.productId },
-          data:  { stock: { increment: item.quantity } },
+          data: { stock: { increment: item.quantity } },
         });
       }
 
       // Update order status
       return tx.order.update({
         where: { id: orderId },
-        data:  { status: 'CANCELLED' },
+        data: { status: 'CANCELLED' },
       });
     });
 
@@ -224,7 +226,7 @@ async function updateOrderStatus(vendorId, orderId, status) {
   // Otherwise just update the status
   const updated = await prisma.order.update({
     where: { id: orderId },
-    data:  { status },
+    data: { status },
   });
 
   return updated;
@@ -237,8 +239,8 @@ async function getOverdueOrders(vendorId) {
     where: {
       vendorId,
       paymentStatus: { not: 'SUCCESS' },
-      dueDate:       { lt: new Date() },
-      status:        { not: 'CANCELLED' },
+      dueDate: { lt: new Date() },
+      status: { not: 'CANCELLED' },
     },
     orderBy: { dueDate: 'asc' },
     include: { items: true },
