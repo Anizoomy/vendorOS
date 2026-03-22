@@ -3,7 +3,6 @@ const crypto = require('crypto');
 
 const KORAPAY_BASE_URL  = process.env.KORAPAY_BASE_URL;
 const KORAPAY_SECRET_KEY = process.env.KORAPAY_SECRET_KEY;
-// const KORAPAY_PUBLIC_KEY = process.env.KORAPAY_PUBLIC_KEY;
 
 //Korapay Axios Instance
 const korapay = axios.create({
@@ -21,6 +20,7 @@ async function initiateCharge({ amount, currency = 'NGN', reference, customerEma
     amount,
     currency,
     reference,
+    
     customer: {
       email: customerEmail,
       name:  customerName,
