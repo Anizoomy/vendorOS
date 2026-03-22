@@ -93,7 +93,7 @@ async function verifyPayment(reference) {
       where: { id: payment.id },
       data: {
         status: newStatus,
-        korapayRef: korapayResponse.data.payment_reference || null,
+        korapayRef: data.payment_reference || data.reference || null,
         paidAt: newStatus === 'SUCCESS' ? new Date() : null,
       },
     });
@@ -150,7 +150,7 @@ async function handleWebhook(payload, signature) {
       where: { id: payment.id },
       data: {
         status: newStatus,
-        korapayRef: data.payment_reference || null,
+        korapayRef: data.payment_reference || data.reference || null,
         paidAt: newStatus === 'SUCCESS' ? new Date() : null,
       },
     });
