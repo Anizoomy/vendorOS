@@ -57,7 +57,7 @@ async function verifyTransaction(reference) {
 function verifyWebhookSignature(payload, signature) {
     const hash = crypto
         .createHmac('sha256', KORAPAY_SECRET_KEY)
-        .update(JSON.stringify(payload))
+        .update(JSON.stringify(payload.data))
         .digest('hex');
 
     return hash === signature;
